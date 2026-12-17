@@ -28,6 +28,7 @@ in {
     boot.blacklistedKernelModules = [ "ov01a10" ];
     boot.kernelModules = [ "v4l2loopback" ];
     boot.extraModprobeConfig = ''
+      softdep ov01a10_i346f pre: int346f
       options v4l2loopback video_nr=57 card_label="XPS Front Camera" exclusive_caps=1
     '';
 

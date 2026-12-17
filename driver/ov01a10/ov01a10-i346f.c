@@ -948,6 +948,45 @@ static int ov01a10_power_off(struct device *dev)
 	return 0;
 }
 
+/*
+ * The kernel only holds back enumeration of ACPI devices whose _DEP names a
+ * known PMIC (INT3472 and a few others), not INT346F. The sensor can
+ * therefore probe before int346f has registered its regulator, clock and
+ * GPIO lookups; it then gets dummy supplies, stays unpowered and fails the
+ * chip ID read with -EREMOTEIO. Defer until every INT346F in _DEP is bound.
+ */
+static int ov01a10_check_int346f(struct device *dev)
+{
+	acpi_handle handle = ACPI_HANDLE(dev);
+	struct acpi_handle_list deps;
+	int ret = 0;
+	u32 i;
+
+	if (!handle || !acpi_has_method(handle, "_DEP"))
+		return 0;
+	if (!acpi_evaluate_reference(handle, "_DEP", NULL, &deps))
+		return 0;
+
+	for (i = 0; i < deps.count; i++) {
+		struct acpi_device *adev = acpi_fetch_acpi_dev(deps.handles[i]);
+		struct device *pmic;
+
+		if (!adev || !acpi_dev_hid_uid_match(adev, "INT346F", NULL))
+			continue;
+
+		pmic = acpi_get_first_physical_node(adev);
+		if (!pmic || !READ_ONCE(pmic->driver)) {
+			ret = dev_err_probe(dev, -EPROBE_DEFER,
+					    "waiting for %s\n",
+					    dev_name(&adev->dev));
+			break;
+		}
+	}
+
+	acpi_handle_list_free(&deps);
+	return ret;
+}
+
 static int ov01a10_get_pm_resources(struct ov01a10 *ov01a10, struct device *dev)
 {
 	unsigned int i;
@@ -1018,6 +1057,10 @@ static int ov01a10_probe(struct i2c_client *client)
 
 	v4l2_i2c_subdev_init(&ov01a10->sd, client, &ov01a10_subdev_ops);
 	ov01a10->sd.internal_ops = &ov01a10_internal_ops;
+
+	ret = ov01a10_check_int346f(dev);
+	if (ret)
+		return ret;
 
 	ret = ov01a10_get_pm_resources(ov01a10, dev);
 	if (ret)

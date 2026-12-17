@@ -8,6 +8,14 @@ modprobe intel-ipu4p
 modprobe intel-ipu4p-isys
 modprobe v4l2loopback
 
+# If the sensor probed before int346f powered it (older driver builds), the
+# probe failed for good. int346f is loaded now, so probe it again.
+for client in /sys/bus/i2c/devices/i2c-OVTI01A0:*; do
+  [[ -e "$client" && ! -e "$client/driver" ]] || continue
+  echo "Probing $(basename "$client") again" >&2
+  basename "$client" > /sys/bus/i2c/drivers_probe || true
+done
+
 media=""
 for _ in $(seq 1 50); do
   for candidate in /dev/media*; do
@@ -26,8 +34,14 @@ fi
 
 # The entity is named after the sensor's I2C bus and address, e.g.
 # "ov01a10 3-0036" or "ov01a10 2-0036"; the bus number depends on
-# enumeration order, so read the name from the media graph.
-sensor=$(media-ctl -d "$media" -p | sed -nE 's/.*entity [0-9]+: (ov01a10[^ ]* [^ ]+) \(.*/\1/p')
+# enumeration order, so read the name from the media graph. The sensor
+# binds asynchronously, so give it a moment to appear.
+sensor=""
+for _ in $(seq 1 25); do
+  sensor=$(media-ctl -d "$media" -p | sed -nE 's/.*entity [0-9]+: (ov01a10[^ ]* [^ ]+) \(.*/\1/p')
+  [[ -n "$sensor" ]] && break
+  sleep 0.2
+done
 if [[ -z "$sensor" || "$sensor" == *$'\n'* ]]; then
   echo "Expected exactly one OV01A10 sensor in $media." >&2
   exit 1
