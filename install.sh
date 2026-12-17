@@ -72,6 +72,7 @@ install -D -m644 "$ROOT/systemd/xps7390-webcam-setup.service" /etc/systemd/syste
 install -D -m644 "$ROOT/systemd/xps7390-webcam.service" /etc/systemd/system/xps7390-webcam.service
 cat >/etc/modprobe.d/xps7390-webcam.conf <<'EOF'
 blacklist ov01a10
+softdep ov01a10_i346f pre: int346f
 options v4l2loopback video_nr=57 card_label="XPS Front Camera" exclusive_caps=1
 EOF
 
